@@ -39,13 +39,13 @@ class LeaderboardView(View):
             if not profile.leaderboard_banned and profile.leaderboard_opted:
                 profiles.append(profile)
 
-        for i in range(500):
-            test1 = Profile()
-            rand = random.randint(1,100000)
-            test1.twists = rand;
-            test1.user = User(rand);
-            test1.slack_username = f"test{rand}"
-            profiles.append(test1)
+        # for i in range(500):
+        #     test1 = Profile()
+        #     rand = random.randint(1,100000)
+        #     test1.twists = rand;
+        #     test1.user = User(rand);
+        #     test1.slack_username = f"test{rand}"
+        #     profiles.append(test1)
 
         def twists(profile: Profile):
             return profile.twists;
