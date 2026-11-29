@@ -5,18 +5,18 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("twisted_site", "0054_block_external_journal_images"),
+        ("twisted_site", "0055_staff_journals_and_country_length"),
     ]
 
     operations = [
         migrations.AddField(
-                    model_name="profile",
-                    name="leaderboard_banned",
-                    field=models.BooleanField(default=False),
-                ),
-                migrations.AddField(
-                            model_name="profile",
-                            name="leaderboard_opted",
-                            field=models.BooleanField(default=True),
-                        ),
+            model_name="profile",
+            name="leaderboard_banned",
+            field=models.BooleanField(default=False),
+        ),
+        migrations.AddField(
+            model_name="profile",
+            name="leaderboard_opted",
+            field=models.BooleanField(default=True),
+        ),
     ]
