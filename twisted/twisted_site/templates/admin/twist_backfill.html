@@ -1,0 +1,83 @@
+{% load time_filters %}
+<c-base>
+    <div class="mb-4 flex flex-wrap items-center gap-2">
+        <h1 class="text-2xl font-black">Twist Backfill ({{ unpaid_count }} unpaid)</h1>
+        <div class="ml-auto flex gap-2">
+            <a href="?filter=unpaid">
+                <c-ui.button variant="{% if status_filter == 'unpaid' %}primary{% else %}default{% endif %}">
+                    Unpaid
+                </c-ui.button>
+            </a>
+            <a href="?filter=paid">
+                <c-ui.button variant="{% if status_filter == 'paid' %}primary{% else %}default{% endif %}">
+                    Paid
+                </c-ui.button>
+            </a>
+            <a href="?filter=all">
+                <c-ui.button variant="{% if status_filter == 'all' %}primary{% else %}default{% endif %}">
+                    All approved
+                </c-ui.button>
+            </a>
+        </div>
+    </div>
+    <c-ui.card class="bg-ink-900 mb-4">
+        <p class="text-sm text-ink-300">
+            Enter the hours Ari approved for a ship (its <code>approved_hours</code>) to pay
+            {{ twists_per_hour }} twists per hour. Saving sets the ship's payout to that amount:
+            only the difference from what it already paid is credited or taken back, so saving
+            the same hours twice changes nothing. Journaled time is shown for reference only.
+        </p>
+    </c-ui.card>
+    {% if ships %}
+        <c-ui.card class="bg-ink-900 p-0">
+            <c-ui.table>
+                <thead>
+                    <tr>
+                        <th>Ship</th>
+                        <th>Project</th>
+                        <th>Maker</th>
+                        <th>Journaled</th>
+                        <th>Twists paid</th>
+                        <th>Approved hours</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for ship in ships %}
+                        <tr>
+                            <td title="{{ ship.created_at }}">#{{ ship.id }}</td>
+                            <td>
+                                <a href="{% url 'admin.projects.detail' project_id=ship.project.id %}">{{ ship.project.project_name }}</a>
+                            </td>
+                            <td>
+                                <a href="{% url 'admin.users.detail' user_id=ship.project.user.id %}"
+                                   class="flex items-center gap-2">
+                                    <c-ui.avatar size="sm" src="{{ ship.project.user.profile.slack_pfp_url }}" />
+                                    @{{ ship.project.user.profile.slack_username }}
+                                </a>
+                            </td>
+                            <td>{{ ship.journaled_minutes|default:0|minutes_to_hours_minutes }}</td>
+                            <td>
+                                <c-ui.badge color="{% if ship.twists_awarded %}green{% else %}orange{% endif %}">
+                                    {{ ship.twists_awarded }}
+                                </c-ui.badge>
+                            </td>
+                            <td>
+                                <form method="post" class="flex gap-2">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="ship" value="{{ ship.id }}">
+                                    <c-ui.input name="approved_hours" type="number" step="0.1" min="0" max="1000" placeholder="e.g. 12.5" required />
+                                    <c-ui.button type="submit" variant="primary">Pay</c-ui.button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </c-ui.table>
+        </c-ui.card>
+    {% else %}
+        <c-ui.card class="bg-ink-900">
+            <h1 class="text-lg font-bold">Nothing here</h1>
+            <p>There are no {% if status_filter == "all" %}approved{% else %}{{ status_filter }}{% endif %} ships right now.</p>
+        </c-ui.card>
+    {% endif %}
+</c-base>

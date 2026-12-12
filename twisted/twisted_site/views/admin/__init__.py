@@ -13,6 +13,7 @@ from .pathways import (
 from .projects import ProjectDetailView
 from .review import ReviewView
 from .shop import ShopRegionsView, ShopView
+from .twist_backfill import TwistBackfillView
 from .users import UserDetailView, UsersView
 
 __all__ = [
@@ -32,6 +33,7 @@ __all__ = [
     "ReviewView",
     "ShopRegionsView",
     "ShopView",
+    "TwistBackfillView",
     "UserDetailView",
     "UsersView",
 ]
