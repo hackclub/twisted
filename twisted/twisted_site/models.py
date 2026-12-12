@@ -349,12 +349,13 @@ class ProjectShip(models.Model):
         return f"Ship created at {self.created_at} ({self.get_status_display()})"  # ty:ignore[unresolved-attribute] # pyright: ignore[reportAttributeAccessIssue]
 
     @transaction.atomic
-    def settle_twists(self, approved_seconds: int) -> int:
+    def settle_twists(self, approved_seconds: int, *, source: str = "") -> int:
         """
         Bring this ship's twist payout in line with `approved_seconds` of approved time.
 
         Credits (or claws back) only the difference from what was already awarded, so
-        repeated deliveries never double-pay. Pass 0 to undo a payout.
+        repeated deliveries never double-pay. Pass 0 to undo a payout. `source` is
+        appended to the currency log note.
         Returns the change applied to the maker's balance.
         """
         ship = ProjectShip.objects.select_for_update().get(pk=self.pk)
@@ -364,15 +365,16 @@ class ProjectShip(models.Model):
         awarded = cast("int", ship.twists_awarded)
         delta = target - awarded
         project_name = self.project.project_name
+        suffix = f" [{source}]" if source != "" else ""
         if delta > 0:
             profile.add_currency(
                 delta,
-                f"Approved time on {project_name} (ship #{self.pk}, {approved_seconds // 60} min)",
+                f"Approved time on {project_name} (ship #{self.pk}, {approved_seconds // 60} min){suffix}",
             )
         elif delta < 0:
             profile.remove_currency(
                 -delta,
-                f"Adjusted payout for {project_name} (ship #{self.pk})",
+                f"Adjusted payout for {project_name} (ship #{self.pk}){suffix}",
                 allow_negative=True,
             )
 

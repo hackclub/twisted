@@ -96,6 +96,15 @@ class AdminView(View):
                     href=resolve_url("admin.announcements"),
                 ),
             )
+        if self.perms.superuser:
+            sidebar_links.append(
+                SidebarLink(
+                    name="twist_backfill",
+                    icon="payment",
+                    text="Twist Backfill",
+                    href=resolve_url("admin.twist_backfill"),
+                ),
+            )
         if self.perms.view_auditlogs:
             sidebar_links.append(
                 SidebarLink(

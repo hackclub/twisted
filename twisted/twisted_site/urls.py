@@ -136,4 +136,9 @@ urlpatterns = [
         name="admin.announcements",
     ),
     path("admin/logs/", admin.AuditLogsView.as_view(), name="admin.logs"),
+    path(
+        "admin/twists/backfill/",
+        admin.TwistBackfillView.as_view(),
+        name="admin.twist_backfill",
+    ),
 ]
