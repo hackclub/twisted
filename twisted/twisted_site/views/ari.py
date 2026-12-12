@@ -77,6 +77,24 @@ def _bounded_http_url(value: object, limit: int, name: str) -> str:
     return url
 
 
+def _approved_seconds(review: dict[str, object]) -> int | None:
+    """
+    Read the settled approved time from a review, in seconds.
+
+    `approved_seconds` is exact; `approved_minutes` is the older rounded view, used as a
+    fallback. Returns None when neither is present.
+    """
+    for key, scale in (("approved_seconds", 1), ("approved_minutes", 60)):
+        value = review.get(key)
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            msg = f"review.{key} must be a non-negative integer"
+            raise _InvalidPayloadError(msg)
+        return value * scale
+    return None
+
+
 def _changes(value: object) -> list[dict[str, str]]:
     """Validate the ``changes`` array shown in ship-update notifications."""
     if value is None:
@@ -211,6 +229,7 @@ def _build_review_changes_blocks(
 def _build_review_approved_blocks(
     project: Project,
     note_to_maker: str,
+    twists_earned: int = 0,
 ) -> list[SlackBlock]:
     blocks: list[SlackBlock] = [
         {
@@ -221,6 +240,16 @@ def _build_review_approved_blocks(
             },
         },
     ]
+    if twists_earned > 0:
+        blocks.append(
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": f":twisted-ysws: You earned *{twists_earned} twists* for your approved hours!",
+                },
+            },
+        )
     if note_to_maker != "":
         blocks.append({"type": "divider"})
         blocks.append(
@@ -448,6 +477,9 @@ class AriView(View):
         if ship is None:
             return HttpResponseBadRequest("Ship not found")
 
+        # Changes requested means the time isn't approved: undo any earlier payout.
+        _ = ship.settle_twists(0)
+
         # A new reviewer decision supersedes any previous manual confirmation.
         if ship.status != "requested_changes":
             ship.status = "requested_changes"
@@ -503,6 +535,8 @@ class AriView(View):
                 "review.justification.deflation_reason",
             )
 
+        approved_seconds = _approved_seconds(review)
+
         ship = project.latest_ship()
         if ship is None:
             return HttpResponseBadRequest("Ship not found")
@@ -518,8 +552,23 @@ class AriView(View):
             ship.deflation_reason = deflation_reason
         ship.save()
 
+        # Ari only notifies us once the second pass (T2) has confirmed the decision, so
+        # this is the point the maker gets paid for the approved time. Rejections carry
+        # the reviewer's settled time too, but nothing is credited for them.
+        twists_earned = 0
         if status == "approved":
-            blocks = _build_review_approved_blocks(project, note_to_maker)
+            if approved_seconds is None:
+                logger.warning(
+                    "review.approved for project %s carried no approved time; payout unchanged",
+                    project.id,
+                )
+            else:
+                twists_earned = ship.settle_twists(approved_seconds)
+        else:
+            _ = ship.settle_twists(0)
+
+        if status == "approved":
+            blocks = _build_review_approved_blocks(project, note_to_maker, twists_earned)
         else:
             blocks = _build_review_rejected_blocks(project, note_to_maker)
         _notify_maker(
@@ -544,6 +593,9 @@ class AriView(View):
             ship.note_to_maker = "The decision for this ship has been reverted."
             ship.final_status = "pending"
         ship.save()
+
+        # Ari asks us to undo anything done based on the original decision.
+        _ = ship.settle_twists(0)
 
         if requeued:
             blocks = _build_review_requeued_blocks(project)

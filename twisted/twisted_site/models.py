@@ -132,12 +132,19 @@ class Profile(models.Model):
         self.save()
 
     @transaction.atomic
-    def remove_currency(self, amount: int, note: str) -> None:
+    def remove_currency(self, amount: int, note: str, *, allow_negative: bool = False) -> None:
+        """
+        Deduct twists from the balance.
+
+        `allow_negative` is for clawbacks (e.g. a reverted review payout): the maker may
+        already have spent the twists, so the balance is allowed to go into debt rather
+        than silently forgiving the difference.
+        """
         if amount < 0:
             err = "Amount is negative!"
             raise ValueError(err)
 
-        if self.twists < amount:
+        if not allow_negative and self.twists < amount:
             err = "Insufficient balance!"
             raise ValueError(err)
 
@@ -334,9 +341,46 @@ class ProjectShip(models.Model):
     final_note_to_maker = models.TextField(blank=True, default="")
     final_audit_note = models.TextField(blank=True, default="")
 
+    #: Twists currently credited to the maker for this ship's approved time.
+    twists_awarded = models.IntegerField(default=0)
+
     @override
     def __str__(self) -> str:
         return f"Ship created at {self.created_at} ({self.get_status_display()})"  # ty:ignore[unresolved-attribute] # pyright: ignore[reportAttributeAccessIssue]
+
+    @transaction.atomic
+    def settle_twists(self, approved_seconds: int) -> int:
+        """
+        Bring this ship's twist payout in line with `approved_seconds` of approved time.
+
+        Credits (or claws back) only the difference from what was already awarded, so
+        repeated deliveries never double-pay. Pass 0 to undo a payout.
+        Returns the change applied to the maker's balance.
+        """
+        ship = ProjectShip.objects.select_for_update().get(pk=self.pk)
+        profile = Profile.objects.select_for_update().get(user=self.project.user)
+
+        target = approved_seconds * TWISTS_PER_HOUR // 3600
+        awarded = cast("int", ship.twists_awarded)
+        delta = target - awarded
+        project_name = self.project.project_name
+        if delta > 0:
+            profile.add_currency(
+                delta,
+                f"Approved time on {project_name} (ship #{self.pk}, {approved_seconds // 60} min)",
+            )
+        elif delta < 0:
+            profile.remove_currency(
+                -delta,
+                f"Adjusted payout for {project_name} (ship #{self.pk})",
+                allow_negative=True,
+            )
+
+        if delta != 0:
+            ship.twists_awarded = target
+            ship.save(update_fields=("twists_awarded", "updated_at"))
+        self.twists_awarded = target
+        return delta
 
 
 def latest_ship_status(project_ref: str = "pk") -> Subquery:

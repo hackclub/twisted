@@ -746,3 +746,112 @@ class AriWebhookTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.ship.refresh_from_db()
         self.assertEqual(self.ship.status, "approved")
+
+
+class AriTwistPayoutTests(AriWebhookTests):
+    """Twist deposits for time approved through ARI's (second-pass confirmed) decisions."""
+
+    def send_event(self, event: str, review: dict[str, object] | None = None) -> HttpResponse:
+        payload: dict[str, object] = {"external_id": f"twisted-{self.project.pk}", "event": event}
+        if review is not None:
+            payload["review"] = review
+        with patch("twisted_site.views.ari.send_blocks"):
+            return self.post_webhook(payload)
+
+    def approve(self, review: dict[str, object]) -> HttpResponse:
+        return self.send_event("review.approved", {"note_to_maker": "", **review})
+
+    def balance(self) -> int:
+        self.profile.refresh_from_db()
+        return cast("int", self.profile.twists)  # pyrefly: ignore[redundant-cast]
+
+    def test_approval_deposits_fifty_twists_per_approved_hour(self) -> None:
+        response = self.approve({"approved_seconds": 3 * 3600, "approved_minutes": 180})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.balance(), 150)
+        self.ship.refresh_from_db()
+        self.assertEqual(self.ship.twists_awarded, 150)
+        log = self.profile.currency_logs.get()
+        self.assertEqual((log.old_balance, log.difference), (0, 150))
+
+    def test_partial_hours_are_prorated_and_rounded_down(self) -> None:
+        _ = self.approve({"approved_seconds": 90 * 60 + 59})
+
+        self.assertEqual(self.balance(), 75)
+
+    def test_falls_back_to_approved_minutes(self) -> None:
+        _ = self.approve({"approved_minutes": 120})
+
+        self.assertEqual(self.balance(), 100)
+
+    def test_resent_approval_does_not_pay_twice(self) -> None:
+        _ = self.approve({"approved_seconds": 7200})
+        _ = self.approve({"approved_seconds": 7200})
+
+        self.assertEqual(self.balance(), 100)
+        self.assertEqual(self.profile.currency_logs.count(), 1)
+
+    def test_reapproval_with_more_time_pays_only_the_difference(self) -> None:
+        _ = self.approve({"approved_seconds": 3600})
+        _ = self.approve({"approved_seconds": 3 * 3600})
+
+        self.assertEqual(self.balance(), 150)
+
+    def test_approval_without_time_leaves_balance_unchanged(self) -> None:
+        with self.assertLogs("twisted_site.views.ari", level="WARNING"):
+            _ = self.approve({})
+
+        self.assertEqual(self.balance(), 0)
+
+    def test_rejection_pays_nothing_even_with_settled_time(self) -> None:
+        _ = self.send_event("review.rejected", {"approved_seconds": 7200})
+
+        self.assertEqual(self.balance(), 0)
+
+    def test_revert_and_requeue_claw_back_the_payout(self) -> None:
+        for event in ("review.reverted", "review.requeued"):
+            with self.subTest(event=event):
+                _ = self.approve({"approved_seconds": 7200})
+                self.assertEqual(self.balance(), 100)
+
+                _ = self.send_event(event)
+
+                self.assertEqual(self.balance(), 0)
+                self.ship.refresh_from_db()
+                self.assertEqual(self.ship.twists_awarded, 0)
+
+    def test_changes_requested_after_approval_claws_back(self) -> None:
+        _ = self.approve({"approved_seconds": 7200})
+
+        # handle_review_changes only acts when the payload's decision is "changes".
+        with patch("twisted_site.views.ari.send_blocks"):
+            _ = self.post_webhook(
+                {
+                    "external_id": f"twisted-{self.project.pk}",
+                    "event": "review.changes",
+                    "decision": "changes",
+                    "review": {"note_to_maker": "Fix it", "approved_seconds": 7200},
+                },
+            )
+
+        self.assertEqual(self.balance(), 0)
+
+    def test_clawback_can_leave_a_debt_when_twists_were_spent(self) -> None:
+        _ = self.approve({"approved_seconds": 7200})
+        self.profile.refresh_from_db()
+        self.profile.remove_currency(80, "Spent")
+
+        _ = self.send_event("review.reverted")
+
+        self.assertEqual(self.balance(), -80)
+
+    def test_invalid_approved_time_is_rejected_without_paying(self) -> None:
+        for value in (-1, "7200", 1.5, True):
+            with self.subTest(value=value):
+                response = self.approve({"approved_seconds": value})
+
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(self.balance(), 0)
+                self.ship.refresh_from_db()
+                self.assertEqual(self.ship.status, "pending")
