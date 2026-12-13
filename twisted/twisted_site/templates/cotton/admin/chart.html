@@ -1,0 +1,16 @@
+{% comment %}
+One dashboard chart. `data` is a [["Label", "Value"], ...] list; admin_charts.js draws
+every canvas with a data-chart attribute once the page has loaded.
+{% endcomment %}
+<c-vars title="" kind="area" chart_id="" :data="[]" stat="" legend="true" />
+<div class="flex flex-col min-w-0">
+    <div class="text-center text-sm text-ink-400">{{ title }}</div>
+    {% if stat %}<div class="text-center text-lg font-bold">{{ stat }}</div>{% endif %}
+    <div class="relative mt-2 h-60">
+        <canvas id="{{ chart_id }}"
+                data-chart="{{ kind }}"
+                data-chart-source="{{ chart_id }}_data"
+                data-chart-legend="{{ legend }}"></canvas>
+    </div>
+    {% with data_id=chart_id|add:"_data" %}{{ data|json_script:data_id }}{% endwith %}
+</div>

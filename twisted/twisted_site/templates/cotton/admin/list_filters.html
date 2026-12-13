@@ -1,0 +1,46 @@
+{% comment %}
+Search box plus filter/sort selects for an admin list page.
+
+`filters` is a list of (param name, current value, {value: label}) tuples. The form
+reloads `#list-results` through htmx and pushes the URL, so filters survive a refresh
+and can be shared. Without JavaScript it is a plain GET form.
+{% endcomment %}
+<c-vars action="" search="" placeholder="Search..." :filters="[]" />
+<form method="get"
+      action="{{ action }}"
+      class="mb-4 flex flex-col gap-2"
+      hx-get="{{ action }}"
+      hx-target="#list-results"
+      hx-select="#list-results"
+      hx-swap="outerHTML"
+      hx-push-url="true"
+      hx-trigger="input delay:250ms, submit"
+      hx-indicator=".htmx-indicator">
+    <div class="flex gap-2">
+        <div class="flex-1">
+            <c-ui.input type="search"
+                        name="search"
+                        placeholder="{{ placeholder }}"
+                        autocomplete="off"
+                        value="{{ search }}"
+                        autofocus />
+        </div>
+        <div class="my-auto htmx-indicator">
+            <c-ui.spinner />
+        </div>
+    </div>
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+        {% for name, current, options in filters %}
+            <c-ui.select name="{{ name }}" value="{{ current }}" placeholder="" aria-label="{{ name|capfirst }}">
+                {% for value, label in options.items %}
+                    <c-ui.select.option value="{{ value }}" selected="{% if value == current %}True{% endif %}">
+                        {% if name == "sort" %}Sort: {% endif %}{{ label }}
+                    </c-ui.select.option>
+                {% endfor %}
+            </c-ui.select>
+        {% endfor %}
+    </div>
+    <noscript>
+        <c-ui.button type="submit">Apply</c-ui.button>
+    </noscript>
+</form>

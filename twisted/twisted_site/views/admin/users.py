@@ -6,8 +6,8 @@ from django.contrib import messages
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.sessions.models import Session
 from django.db import models as django_models
-from django.db.models import Q, Sum
-from django.db.models.functions import Coalesce
+from django.db.models import Count, Exists, F, OuterRef, Q, Sum
+from django.db.models.functions import Coalesce, Lower
 from django.forms.models import model_to_dict
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
@@ -15,6 +15,9 @@ from django.template.response import TemplateResponse
 
 from twisted_site.models import (
     PROJECT_SHIP_STATUSES,
+    CurrencyLog,
+    PathwayCurrencyLog,
+    PathwayTimeSpent,
     Profile,
     ProfileStaffPermissions,
     Project,
@@ -25,6 +28,40 @@ from twisted_site.models import (
 )
 
 from .admin import AdminView
+from .listing import choice, paginate
+
+USERS_PER_PAGE = 75
+#: Ledger rows per page on the user detail page.
+CURRENCY_LOGS_PER_PAGE = 25
+
+USER_ROLE_FILTERS = {
+    "all": "Any role",
+    "staff": "Staff",
+    "allowed": "Allowed",
+    "not_allowed": "Not allowed",
+}
+USER_ELIGIBILITY_FILTERS = {
+    "all": "Any eligibility",
+    "eligible": "YSWS eligible",
+    "ineligible": "Not YSWS eligible",
+}
+USER_ACTIVITY_FILTERS = {
+    "all": "Any activity",
+    "no_projects": "No projects",
+    "has_projects": "Has projects",
+    "has_journals": "Has journals",
+    "has_shipped": "Has shipped",
+}
+#: Sort key -> (label, ordering). Ties fall back to the username.
+USER_SORTS = {
+    "username": ("Username (A-Z)", (Lower("profile__slack_username").asc(),)),
+    "newest": ("Newest", (F("date_joined").desc(),)),
+    "oldest": ("Oldest", (F("date_joined").asc(),)),
+    "hours": ("Most hours", (F("minutes_logged").desc(),)),
+    "projects": ("Most projects", (F("project_count").desc(),)),
+    "twists": ("Most twists", (F("profile__twists").desc(),)),
+    "last_login": ("Last login", (F("last_login").desc(nulls_last=True),)),
+}
 
 #: Permission fields a superuser may change through the admin UI. Derived from
 #: the model so it stays in sync; anything else (e.g. `id`) is rejected.
@@ -80,20 +117,65 @@ class UsersView(AdminView):
             return HttpResponse("err")
 
         context = self.get_context_data(page="users")
-        context["user_count"] = User.objects.count()
-        users = User.objects.select_related("profile").order_by("profile__slack_username")
-        if request.GET.get("search") not in (None, ""):
-            query: str = request.GET["search"]
+        role_filter = choice(request, "role", USER_ROLE_FILTERS, "all")
+        eligibility_filter = choice(request, "eligibility", USER_ELIGIBILITY_FILTERS, "all")
+        activity_filter = choice(request, "activity", USER_ACTIVITY_FILTERS, "all")
+        sort = choice(request, "sort", USER_SORTS, "username")
+        search = request.GET.get("search", "").strip()
+
+        users = User.objects.select_related("profile")
+        if search != "":
             users = users.filter(
-                Q(profile__slack_username__icontains=query)
-                | Q(profile__slack_id__icontains=query)
-                | Q(first_name__icontains=query)
-                | Q(last_name__icontains=query),
-            )[:50]
-            context["search"] = True
-        else:
-            users = users[:75]
-        context["users"] = with_project_stats(list(users))
+                Q(profile__slack_username__icontains=search)
+                | Q(profile__slack_id__icontains=search)
+                | Q(first_name__icontains=search)
+                | Q(last_name__icontains=search),
+            )
+        if role_filter == "staff":
+            users = users.filter(profile__is_staff=True)
+        elif role_filter == "allowed":
+            users = users.filter(profile__is_allowed=True)
+        elif role_filter == "not_allowed":
+            users = users.filter(profile__is_allowed=False)
+        if eligibility_filter != "all":
+            users = users.filter(profile__ysws_eligible=eligibility_filter == "eligible")
+        if activity_filter == "no_projects":
+            users = users.filter(projects__isnull=True)
+        elif activity_filter == "has_projects":
+            users = users.filter(Exists(Project.objects.filter(user=OuterRef("pk"))))
+        elif activity_filter == "has_journals":
+            users = users.filter(
+                Exists(Project.objects.filter(user=OuterRef("pk"), journals__isnull=False)),
+            )
+        elif activity_filter == "has_shipped":
+            shipped_projects = (
+                Project.objects.filter(user=OuterRef("pk"))
+                .annotate(ship_status=latest_ship_status())
+                .filter(ship_status__isnull=False)
+                .exclude(ship_status="requested_changes")
+            )
+            users = users.filter(Exists(shipped_projects))
+        # Only the sort needs these; the cards use `with_project_stats` for their numbers.
+        if sort == "hours":
+            users = users.annotate(
+                minutes_logged=Coalesce(Sum("projects__journals__reduced_minutes"), 0),
+            )
+        elif sort == "projects":
+            users = users.annotate(project_count=Count("projects"))
+        users = users.order_by(*USER_SORTS[sort][1], Lower("profile__slack_username"), "pk")
+
+        page, query = paginate(request, users, USERS_PER_PAGE)
+        context["users"] = page
+        context["query"] = query
+        context["search"] = search
+        context["user_count"] = User.objects.count()
+        context["filters"] = [
+            ("role", role_filter, USER_ROLE_FILTERS),
+            ("eligibility", eligibility_filter, USER_ELIGIBILITY_FILTERS),
+            ("activity", activity_filter, USER_ACTIVITY_FILTERS),
+            ("sort", sort, {key: label for key, (label, _) in USER_SORTS.items()}),
+        ]
+        _ = with_project_stats(list(page))
         return TemplateResponse(request, "admin/users.html", context)
 
     def post(self, request: HttpRequest) -> HttpResponse:
@@ -154,6 +236,27 @@ class UserDetailView(AdminView):
         staff_permissions = as_user(user).profile.staff_permissions
         context["staff_perms"] = (
             model_to_dict(staff_permissions) if staff_permissions is not None else None
+        )
+
+        profile = as_user(user).profile
+        context["twist_history"], context["twist_history_query"] = paginate(
+            request,
+            CurrencyLog.objects.filter(profile=profile).order_by("-created_at", "-pk"),
+            CURRENCY_LOGS_PER_PAGE,
+            param="twists_page",
+        )
+        context["pathway_balances"] = (
+            PathwayTimeSpent.objects.filter(user=user)
+            .select_related("pathway")
+            .order_by("-pathway__start")
+        )
+        context["golden_history"], context["golden_history_query"] = paginate(
+            request,
+            PathwayCurrencyLog.objects.filter(pathway_ts__user=user)
+            .select_related("pathway_ts__pathway")
+            .order_by("-created_at", "-pk"),
+            CURRENCY_LOGS_PER_PAGE,
+            param="golden_page",
         )
 
         context["login_maybe"] = os.environ.get("LOGIN_ENABLED") == "maybe"

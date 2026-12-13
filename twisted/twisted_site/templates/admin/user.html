@@ -33,6 +33,9 @@
                         <c-ui.badge size="sm" color="{% if user.profile.verification_status == 'verified' %}green{% else %}red{% endif %}">
                             IDV: {{ user.profile.verification_status|default:"unknown" }}
                         </c-ui.badge>
+                        <c-ui.badge size="sm" color="{% if user.profile.twists < 0 %}red{% else %}amber{% endif %}">
+                            {{ user.profile.twists }} twists
+                        </c-ui.badge>
                         {% if user.profile.referred_by %}
                             <c-ui.badge size="sm"
                                         color="blue"
@@ -96,6 +99,95 @@
             <c-ui.card class="bg-ink-900">
                 <h1 class="text-lg font-bold">No projects found :(</h1>
                 <p>This user has not created any projects!</p>
+            </c-ui.card>
+        {% endif %}
+    </div>
+    <div class="mt-4" id="twists">
+        <h1 class="text-2xl font-black">Twists</h1>
+        <div class="grid gap-2 grid-cols-2 md:grid-cols-4 mb-2">
+            <c-ui.card class="bg-ink-900">
+                <div class="text-sm text-ink-400">Twist balance</div>
+                <div class="text-xl font-bold {% if user.profile.twists < 0 %}text-red-400{% endif %}">{{ user.profile.twists }}</div>
+                {% if user.profile.twists < 0 %}<div class="text-xs text-ink-500">in debt after a clawback</div>{% endif %}
+            </c-ui.card>
+            {% for balance in pathway_balances %}
+                <c-ui.card class="bg-ink-900">
+                    <div class="text-sm text-ink-400">Golden twists: {{ balance.pathway.name }}</div>
+                    <div class="text-xl font-bold">{{ balance.golden_twists }}</div>
+                    <div class="text-xs text-ink-500">
+                        {{ balance.unlocked|yesno:"Unlocked,Locked" }}, {{ balance.minutes|minutes_to_hours_minutes }} spent
+                    </div>
+                </c-ui.card>
+            {% endfor %}
+        </div>
+        <h2 class="text-lg font-bold mt-4 mb-2">Twist history</h2>
+        {% if twist_history %}
+            <c-ui.card class="bg-ink-900 p-0">
+                <c-ui.table>
+                    <thead>
+                        <tr>
+                            <th>When</th>
+                            <th>Change</th>
+                            <th>Balance after</th>
+                            <th>Note</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for log in twist_history %}
+                            <tr>
+                                <td class="whitespace-nowrap">{{ log.created_at|date:"M j, Y H:i" }}</td>
+                                <td>
+                                    <span class="font-semibold {% if log.difference < 0 %}text-red-400{% else %}text-green-400{% endif %}">{% if log.difference > 0 %}+{% endif %}{{ log.difference }}</span>
+                                </td>
+                                <td>{{ log.old_balance|add:log.difference }}</td>
+                                <td>{{ log.note }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </c-ui.table>
+            </c-ui.card>
+            <div class="mt-2">
+                <c-admin.pager :page_obj="twist_history" query="{{ twist_history_query }}" param="twists_page" anchor="twists" />
+            </div>
+        {% else %}
+            <c-ui.card class="bg-ink-900">
+                <p class="text-ink-400">No twist transactions yet.</p>
+            </c-ui.card>
+        {% endif %}
+        <h2 class="text-lg font-bold mt-4 mb-2" id="golden-twists">Golden twist history</h2>
+        {% if golden_history %}
+            <c-ui.card class="bg-ink-900 p-0">
+                <c-ui.table>
+                    <thead>
+                        <tr>
+                            <th>When</th>
+                            <th>Pathway</th>
+                            <th>Change</th>
+                            <th>Balance after</th>
+                            <th>Note</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for log in golden_history %}
+                            <tr>
+                                <td class="whitespace-nowrap">{{ log.created_at|date:"M j, Y H:i" }}</td>
+                                <td>{{ log.pathway_ts.pathway.name }}</td>
+                                <td>
+                                    <span class="font-semibold {% if log.difference < 0 %}text-red-400{% else %}text-green-400{% endif %}">{% if log.difference > 0 %}+{% endif %}{{ log.difference }}</span>
+                                </td>
+                                <td>{{ log.old_balance|add:log.difference }}</td>
+                                <td>{{ log.note }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </c-ui.table>
+            </c-ui.card>
+            <div class="mt-2">
+                <c-admin.pager :page_obj="golden_history" query="{{ golden_history_query }}" param="golden_page" anchor="golden-twists" />
+            </div>
+        {% else %}
+            <c-ui.card class="bg-ink-900">
+                <p class="text-ink-400">No golden twist transactions yet.</p>
             </c-ui.card>
         {% endif %}
     </div>

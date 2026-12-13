@@ -125,18 +125,74 @@ class AdminAuthorizationTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
 
-    def test_dashboard_quick_actions_link_to_admin_pages(self) -> None:
+    def test_dashboard_quick_actions_follow_permissions(self) -> None:
         response = self.client.get(reverse("admin.dash"))
 
         self.assertEqual(response.status_code, 200)
-        for page in (
-            "admin.users",
-            "admin.pathways",
-            "admin.fulfillment",
-            "admin.shop",
-            "admin.announcements",
-        ):
-            self.assertContains(response, reverse(page))
+        self.assertEqual(response.context["quick_links"], [])
+        for page in ("admin.users", "admin.projects", "admin.fulfillment", "admin.shop"):
+            self.assertNotContains(response, f'href="{reverse(page)}"')
+
+        self.permissions.view_users = True
+        self.permissions.view_projects = True
+        self.permissions.manage_fulfillments = True
+        self.permissions.save()
+
+        response = self.client.get(reverse("admin.dash"))
+
+        names = [link.name for link in response.context["quick_links"]]
+        self.assertEqual(names, ["users", "projects", "fulfillment"])
+        for page in ("admin.users", "admin.projects", "admin.fulfillment"):
+            self.assertContains(response, f'href="{reverse(page)}"')
+        self.assertNotContains(response, f'href="{reverse("admin.shop")}"')
+
+    def test_dashboard_attention_items_follow_permissions(self) -> None:
+        project = Project.objects.create(
+            user=self.user,
+            project_name="Queue",
+            project_description="x",
+            project_type="software",
+        )
+        _ = ProjectShip.objects.create(project=project, status="pending")
+        _ = ProjectShip.objects.create(project=project, status="approved")
+
+        response = self.client.get(reverse("admin.dash"))
+        self.assertEqual(response.context["attention"], [])
+
+        self.permissions.view_review = True
+        self.permissions.superuser = True
+        self.permissions.save()
+
+        response = self.client.get(reverse("admin.dash"))
+
+        counts = {item.label: item.count for item in response.context["attention"]}
+        self.assertEqual(
+            counts,
+            {"Ships awaiting review": 1, "Approved ships with no twists paid": 1},
+        )
+
+    def test_dashboard_overview_and_review_stats(self) -> None:
+        project = Project.objects.create(
+            user=self.user,
+            project_name="Stats",
+            project_description="x",
+            project_type="software",
+        )
+        _ = ProjectShip.objects.create(project=project, status="approved", twists_awarded=40)
+        _ = ProjectShip.objects.create(project=project, status="rejected")
+        _ = ProjectShip.objects.create(project=project, status="rejected")
+        _ = ProjectShip.objects.create(project=project, status="pending")
+
+        response = self.client.get(reverse("admin.dash"))
+
+        tiles = {tile.label: tile.value for tile in response.context["overview"]}
+        self.assertEqual(tiles["Projects"], 1)
+        self.assertEqual(tiles["Ships"], 4)
+        self.assertEqual(tiles["Twists awarded"], 40)
+        self.assertEqual(response.context["ships_decided"], 3)
+        self.assertEqual(response.context["approval_rate"], 33)
+        self.assertIn(["Rejected", 2], response.context["ship_status_chart"])
+        self.assertNotContains(response, "WIP")
 
     def test_audit_log_context_mode_filters_empty_entries(self) -> None:
         self.permissions.view_auditlogs = True

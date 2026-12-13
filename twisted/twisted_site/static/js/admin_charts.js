@@ -78,7 +78,7 @@ function areaChart(canvasId, dataId) {
             scales: {
                 x: {
                     grid: { color: CHART_GRID_COLOR },
-                    ticks: { color: CHART_TICK_COLOR, maxTicksLimit: 6, maxRotation: 0 },
+                    ticks: { color: CHART_TICK_COLOR, maxTicksLimit: 6, maxRotation: 0, autoSkipPadding: 16 },
                 },
                 y: {
                     beginAtZero: true,
@@ -126,3 +126,19 @@ function pieChart(canvasId, dataId, legend=true) {
         },
     });
 }
+
+/* Draw every `<canvas data-chart="area|pie" data-chart-source="<json_script id>">` on the page.
+ * `data-chart-legend="false"` hides a pie chart's legend.
+ */
+function initCharts() {
+    for (const canvas of document.querySelectorAll("canvas[data-chart]")) {
+        const source = canvas.dataset.chartSource;
+        if (canvas.dataset.chart === "area") {
+            areaChart(canvas.id, source);
+        } else if (canvas.dataset.chart === "pie") {
+            pieChart(canvas.id, source, canvas.dataset.chartLegend !== "false");
+        }
+    }
+}
+
+document.addEventListener("DOMContentLoaded", initCharts);

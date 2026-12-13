@@ -1,22 +1,70 @@
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import date, timedelta
 
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncDate
 from django.http import HttpRequest, HttpResponse
+from django.shortcuts import resolve_url
 from django.template.response import TemplateResponse
 from django.utils import timezone
 
 from twisted_site.models import (
+    PROJECT_SHIP_STATUSES,
     PROJECT_TYPE_CHOICES,
     Journal,
     Profile,
+    Project,
+    ProjectShip,
+    ShopOrder,
+    User,
     latest_ship_status,
     status_is_shipped,
 )
 from twisted_site.tasks import refresh_profile_countries
 
 from .admin import AdminView
+
+#: Decimal places for the hour values sent to the charts and shown on the page.
+HOURS_PRECISION = 2
+
+
+@dataclass
+class AttentionItem:
+    label: str
+    count: int
+    href: str
+
+
+@dataclass
+class StatTile:
+    label: str
+    value: int | float
+    hint: str = ""
+
+
+def daily_series(totals: dict[date, float], label: str = "Hours") -> list[list[object]]:
+    """
+    Chart rows for a per-day series, with a 0 for every day between the first and last.
+
+    Without the gaps filled, a quiet week would be drawn as a straight line between its
+    neighbours and the x-axis would not be to scale.
+    """
+    rows: list[list[object]] = [["Date", label]]
+    if len(totals) == 0:
+        return rows
+    day = min(totals)
+    last = max(totals)
+    while day <= last:
+        rows.append([day.isoformat(), round(totals.get(day, 0), HOURS_PRECISION)])
+        day += timedelta(days=1)
+    return rows
+
+
+def breakdown(header: str, totals: dict[str, float]) -> list[list[object]]:
+    """Chart rows for a pie or bar chart, largest first, with values rounded."""
+    rows = sorted(totals.items(), key=lambda item: item[1], reverse=True)
+    return [[header, "Value"], *([label, round(value, HOURS_PRECISION)] for label, value in rows)]
 
 #: Most stale countries one dashboard load queues for a refresh, so a single visit cannot
 #: set off a flood of HCA requests.
@@ -50,22 +98,83 @@ def queue_stale_country_refreshes() -> list[int]:
     return stale_ids
 
 
-# Create your views here.
 class DashboardView(AdminView):
     allowed = True
     page = "dashboard"
 
     def get(self, request: HttpRequest) -> HttpResponse:
         context = self.get_context_data()
+        context["quick_links"] = [
+            link for link in context["sidebar_links"] if link.name != "dashboard"
+        ]
+        context["attention"] = self.attention_items()
+        context["overview"] = self.overview_tiles()
+        context.update(self.hours_charts())
+        context.update(self.review_charts())
 
+        _ = queue_stale_country_refreshes()
+
+        return TemplateResponse(request, "admin/dashboard.html", context=context)
+
+    def attention_items(self) -> list[AttentionItem]:
+        """Queues the viewer can act on, limited to what their permissions let them open."""
+        items: list[AttentionItem] = []
+        if self.perms.manage_fulfillments:
+            items.append(
+                AttentionItem(
+                    label="Orders to fulfill",
+                    count=ShopOrder.objects.filter(status="pending").count(),
+                    href=f"{resolve_url('admin.fulfillment')}?status=pending",
+                ),
+            )
+        if self.perms.view_review:
+            items.append(
+                AttentionItem(
+                    label="Ships awaiting review",
+                    count=ProjectShip.objects.filter(status="pending").count(),
+                    href=resolve_url("admin.review"),
+                ),
+            )
+        if self.perms.superuser:
+            items.append(
+                AttentionItem(
+                    label="Approved ships with no twists paid",
+                    count=ProjectShip.objects.filter(status="approved", twists_awarded=0).count(),
+                    href=resolve_url("admin.twist_backfill"),
+                ),
+            )
+        return items
+
+    def overview_tiles(self) -> list[StatTile]:
+        twists_awarded = ProjectShip.objects.aggregate(total=Sum("twists_awarded"))["total"] or 0
+        golden_spent = (
+            ShopOrder.objects.exclude(status="rejected").aggregate(total=Sum("price_paid"))["total"]
+            or 0
+        )
+        return [
+            StatTile("Users", User.objects.count()),
+            StatTile(
+                "Active makers",
+                User.objects.filter(projects__journals__isnull=False).distinct().count(),
+                "users with at least one journal",
+            ),
+            StatTile("Projects", Project.objects.count()),
+            StatTile("Ships", ProjectShip.objects.count()),
+            StatTile("Twists awarded", twists_awarded, "for approved ship time"),
+            StatTile("Golden twists spent", golden_spent, "on orders that were not rejected"),
+        ]
+
+    def hours_charts(self) -> dict[str, object]:
         hours_logged = 0.0
-        hours_logged_chart: dict[str, float] = {}
+        logged_by_day: dict[date, float] = {}
         logged_project_type: dict[str, float] = {"Software": 0, "Hardware": 0}
-        shipped_project_type: dict[str, float] = {"Software": 0, "Hardware": 0}
         logged_region_hours: dict[str, float] = {}
 
         hours_shipped = 0.0
-        hours_shipped_chart: dict[str, float] = {}
+        shipped_by_day: dict[date, float] = {}
+        shipped_project_type: dict[str, float] = {"Software": 0, "Hardware": 0}
+
+        hours_approved = 0.0
 
         # One grouped query instead of several queries (and an HCA call) per journal.
         rows = (
@@ -79,10 +188,9 @@ class DashboardView(AdminView):
         )
         for row in rows:
             hours = (row["minutes"] or 0) / 60
+            day = row["day"]
             hours_logged += hours
-
-            date = row["day"].isoformat()
-            hours_logged_chart[date] = hours_logged_chart.get(date, 0) + hours
+            logged_by_day[day] = logged_by_day.get(day, 0) + hours
 
             project_type = row["project__project_type"]
             project_type_label = PROJECT_TYPE_CHOICES.get(project_type, project_type)
@@ -93,23 +201,50 @@ class DashboardView(AdminView):
             country = row["project__user__profile__country"] or "Unknown"
             logged_region_hours[country] = logged_region_hours.get(country, 0) + hours
 
+            if row["ship_status"] == "approved":
+                hours_approved += hours
             if status_is_shipped(row["ship_status"]):
                 hours_shipped += hours
-                hours_shipped_chart[date] = hours_shipped_chart.get(date, 0) + hours
+                shipped_by_day[day] = shipped_by_day.get(day, 0) + hours
                 shipped_project_type[project_type_label] = (
                     shipped_project_type.get(project_type_label, 0) + hours
                 )
 
-        _ = queue_stale_country_refreshes()
-
-        context["hours_logged"] = round(hours_logged, 2)
         # Rendered with json_script in the template (escapes </script> etc.).
-        context["hours_logged_chart"] = [["Date", "Hours"], *list(hours_logged_chart.items())]
-        context["logged_project_type"] = [["Type", "Hours"], *list(logged_project_type.items())]
-        context["logged_region_hours"] = [["Country", "Hours"], *list(logged_region_hours.items())]
+        return {
+            "hours_logged": round(hours_logged, HOURS_PRECISION),
+            "hours_logged_chart": daily_series(logged_by_day),
+            "logged_project_type": breakdown("Type", logged_project_type),
+            "logged_region_hours": breakdown("Country", logged_region_hours),
+            "hours_shipped": round(hours_shipped, HOURS_PRECISION),
+            "hours_approved": round(hours_approved, HOURS_PRECISION),
+            "hours_shipped_chart": daily_series(shipped_by_day),
+            "shipped_project_type": breakdown("Type", shipped_project_type),
+        }
 
-        context["hours_shipped"] = round(hours_shipped, 2)
-        context["hours_shipped_chart"] = [["Date", "Hours"], *list(hours_shipped_chart.items())]
-        context["shipped_project_type"] = [["Type", "Hours"], *list(shipped_project_type.items())]
-
-        return TemplateResponse(request, "admin/dashboard.html", context=context)
+    def review_charts(self) -> dict[str, object]:
+        status_counts = dict(
+            ProjectShip.objects.values_list("status").annotate(count=Count("id")).order_by(),
+        )
+        submitted_by_day = dict(
+            ProjectShip.objects.annotate(day=TruncDate("created_at"))
+            .values_list("day")
+            .annotate(count=Count("id"))
+            .order_by(),
+        )
+        approved = status_counts.get("approved", 0)
+        rejected = status_counts.get("rejected", 0)
+        decided = approved + rejected
+        return {
+            "ship_count": sum(status_counts.values()),
+            "ships_decided": decided,
+            "approval_rate": round(100 * approved / decided) if decided > 0 else None,
+            "ship_status_chart": breakdown(
+                "Status",
+                {
+                    label: status_counts.get(status, 0)
+                    for status, label in PROJECT_SHIP_STATUSES.items()
+                },
+            ),
+            "ships_submitted_chart": daily_series(submitted_by_day, "Ships"),
+        }

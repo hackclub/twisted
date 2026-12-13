@@ -1,0 +1,67 @@
+{% load time_filters %}
+<c-base>
+    <h1 class="text-2xl font-black mb-4">Projects ({{ project_count }})</h1>
+    <c-admin.list_filters action="{% url 'admin.projects' %}"
+                          search="{{ search }}"
+                          placeholder="Search by project name, owner or Slack ID..."
+                          :filters="filters" />
+    <div id="list-results">
+        <p class="text-sm text-ink-400 mb-2">
+            {{ projects.paginator.count }} matching project{{ projects.paginator.count|pluralize }}
+        </p>
+        {% if projects %}
+            <c-ui.card class="bg-ink-900 p-0">
+                <c-ui.table>
+                    <thead>
+                        <tr>
+                            <th>Project</th>
+                            <th>Owner</th>
+                            <th>Type</th>
+                            <th>Status</th>
+                            <th>Journals</th>
+                            <th>Logged</th>
+                            <th>Latest journal</th>
+                            <th>Created</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for project in projects %}
+                            <tr>
+                                <td>
+                                    <a class="font-semibold hover:underline"
+                                       href="{% url 'admin.projects.detail' project.id %}">{{ project.project_name }}</a>
+                                </td>
+                                <td>
+                                    {% if admin_perms.view_users %}
+                                        <a class="hover:underline"
+                                           href="{% url 'admin.users.detail' project.user_id %}">@{{ project.user.profile.slack_username }}</a>
+                                    {% else %}
+                                        @{{ project.user.profile.slack_username }}
+                                    {% endif %}
+                                </td>
+                                <td>{{ project.project_type_display }}</td>
+                                <td>
+                                    <c-ui.badge size="sm"
+                                                color="{% if project.ship_status == 'approved' %}green{% elif project.ship_status == 'rejected' %}red{% elif project.ship_status == 'requested_changes' %}yellow{% elif project.ship_status == 'pending' %}purple{% else %}ink{% endif %}">
+                                        {{ project.ship_status_display }}
+                                    </c-ui.badge>
+                                </td>
+                                <td>{{ project.journal_count }}</td>
+                                <td>{{ project.minutes|minutes_to_hours_minutes }}</td>
+                                <td>{{ project.last_journal_at|date:"M j, Y"|default:"-" }}</td>
+                                <td>{{ project.created_at|date:"M j, Y" }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </c-ui.table>
+            </c-ui.card>
+            <div class="mt-4">
+                <c-admin.pager :page_obj="projects" query="{{ query }}" />
+            </div>
+        {% else %}
+            <c-ui.card class="bg-ink-900">
+                <p class="text-ink-400">No projects match these filters.</p>
+            </c-ui.card>
+        {% endif %}
+    </div>
+</c-base>
