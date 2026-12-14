@@ -65,7 +65,8 @@ Migrations are fully exempt. Tests also skip PT009, PT027 and S106. In practice 
 
 | File | Covers |
 |---|---|
-| `test_admin.py` | admin access by staff flag and permission, superuser actions, audit logs, constant query counts for the dashboard and user pages, background country refresh |
+| `test_admin.py` | admin access by staff flag and permission, permission-filtered dashboard links and attention counts, superuser actions, audit logs, constant query counts for the dashboard and user pages, background country refresh |
+| `test_admin_lists.py` | dashboard chart series; search, filters, sorts, pagination and constant query counts for the admin users and projects lists; twist balances and ledgers on the user detail page |
 | `test_admin_journals.py` | staff journal create/edit/delete, validation, `manage_journals` checks, audit context |
 | `test_admin_workflows.py` | pathway create/edit (including DST offsets), shop listing and region CRUD with validation, pathway list query count |
 | `test_ari.py` | webhook signature verification, status mapping, every webhook event, duplicate deliveries, URL sanitising |

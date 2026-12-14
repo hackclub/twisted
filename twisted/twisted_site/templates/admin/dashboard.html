@@ -5,118 +5,99 @@
         <script src="{% static 'js/admin_charts.js' %}"></script>
     </c-slot>
     <c-ui.card class="bg-zinc-900 mb-4">
-        <h3 class="text-lg font-semibold mb-2">Welcome back, {{ user.profile.slack_username }}!</h3>
-        <p class="text-ink-400">
-            <c-ui.button onclick="alert('weh, you are looking at them right now >:(')">
-                See statistics
-            </c-ui.button>
-            <a href="{% url 'admin.users' %}">
-                <c-ui.button>
-                    Manage Users
-                </c-ui.button>
-            </a>
-            <a href="{% url 'admin.pathways' %}">
-                <c-ui.button>
-                    Edit Pathways
-                </c-ui.button>
-            </a>
-            <a href="{% url 'admin.fulfillment' %}">
-                <c-ui.button>
-                    Fulfill orders
-                </c-ui.button>
-            </a>
-            <a href="{% url 'admin.shop' %}">
-                <c-ui.button>
-                    Edit shop
-                </c-ui.button>
-            </a>
-            <a href="{% url 'admin.review' %}">
-                <c-ui.button>
-                    Review projects
-                </c-ui.button>
-            </a>
-            <a href="{% url 'admin.announcements' %}">
-                <c-ui.button>
-                    Announce stuff
-                </c-ui.button>
-            </a>
-        </p>
+        <h3 class="text-lg font-semibold mb-2">Welcome back, {{ profile.slack_username }}!</h3>
+        {% if quick_links %}
+            <div class="flex flex-wrap gap-2">
+                {% for link in quick_links %}
+                    <a href="{{ link.href }}">
+                        <c-ui.button>
+                            {{ link.text }}
+                        </c-ui.button>
+                    </a>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="text-ink-400 text-sm">
+                You can only see analytics. Ask a superuser for more permissions.
+            </p>
+        {% endif %}
     </c-ui.card>
+    {% if attention %}
+        <div class="grid gap-2 grid-cols-1 md:grid-cols-3 mb-4">
+            {% for item in attention %}
+                <a href="{{ item.href }}">
+                    <c-ui.card class="bg-zinc-900 h-full {% if item.count %}border-[#e3818f]{% endif %}">
+                        <div class="text-sm text-ink-400">{{ item.label }}</div>
+                        <div class="text-2xl font-bold {% if item.count %}text-[#e3818f]{% endif %}">{{ item.count }}</div>
+                    </c-ui.card>
+                </a>
+            {% endfor %}
+        </div>
+    {% endif %}
+    <div class="grid gap-2 grid-cols-2 md:grid-cols-3 xl:grid-cols-6 mb-4">
+        {% for tile in overview %}
+            <c-ui.card class="bg-zinc-900">
+                <div class="text-sm text-ink-400">{{ tile.label }}</div>
+                <div class="text-xl font-bold">{{ tile.value }}</div>
+                {% if tile.hint %}<div class="text-xs text-ink-500">{{ tile.hint }}</div>{% endif %}
+            </c-ui.card>
+        {% endfor %}
+    </div>
     <c-ui.tabs variant="segmented">
         <c-ui.tabs.tab name="Logged">
             <c-ui.card class="bg-zinc-900">
-                <div class="flex flex-col md:flex-row text-center md:text-left gap-4 h-60">
-                    <div class="md:w-fit flex flex-row mx-auto">
-                        <div class="flex flex-col">
-                            <div class="text-center">Hours logged</div>
-                            <div class="text-center text-lg font-bold">{{ hours_logged }}h</div>
-                            <div class="relative mx-auto md:mx-0 mt-2 grow w-60">
-                                <canvas id="hours_logged_chart"></canvas>
-                            </div>
-                            {{ hours_logged_chart|json_script:"hours_logged_chart_data" }}
-                            <script>
-                                areaChart("hours_logged_chart", "hours_logged_chart_data");
-                            </script>
-                        </div>
-                    </div>
-                    <div class="md:w-fit flex flex-row mx-auto">
-                        <div class="flex flex-col">
-                            <div class="text-center">Project type</div>
-                            <div class="relative mx-auto md:mx-0 mt-2 grow w-60">
-                                <canvas id="logged_project_type"></canvas>
-                            </div>
-                            {{ logged_project_type|json_script:"logged_project_type_data" }}
-                            <script>
-                                pieChart("logged_project_type", "logged_project_type_data");
-                            </script>
-                        </div>
-                    </div>
-                    <div class="md:w-fit flex flex-row mx-auto">
-                        <div class="flex flex-col">
-                            <div class="text-center">Hours spent by region</div>
-                            <div class="relative mx-auto md:mx-0 mt-2 grow w-60">
-                                <canvas id="chart_region_hours"></canvas>
-                            </div>
-                            {{ logged_region_hours|json_script:"logged_region_hours_data" }}
-                            <script>
-                                pieChart("chart_region_hours", "logged_region_hours_data", false);
-                            </script>
-                        </div>
-                    </div>
+                <div class="grid gap-4 grid-cols-1 md:grid-cols-3">
+                    <c-admin.chart title="Hours logged per day"
+                                   stat="{{ hours_logged }}h total"
+                                   chart_id="hours_logged_chart"
+                                   :data="hours_logged_chart" />
+                    <c-admin.chart title="By project type"
+                                   kind="pie"
+                                   chart_id="logged_project_type"
+                                   :data="logged_project_type" />
+                    <c-admin.chart title="By region"
+                                   kind="pie"
+                                   legend="false"
+                                   chart_id="logged_region_hours"
+                                   :data="logged_region_hours" />
                 </div>
             </c-ui.card>
         </c-ui.tabs.tab>
         <c-ui.tabs.tab name="Shipped">
             <c-ui.card class="bg-zinc-900">
-                <div class="flex flex-col md:flex-row text-center md:text-left gap-4">
-                    <div class="md:w-fit">
-                        <div class="text-center">Hours shipped</div>
-                        <div class="text-center text-lg font-bold">{{ hours_shipped }}h</div>
-                        <div class="relative mx-auto md:mx-0 mt-2">
-                            <canvas id="hours_shipped_chart" class="h-full"></canvas>
-                        </div>
-                        {{ hours_shipped_chart|json_script:"hours_shipped_chart_data" }}
-                        <script>
-                            areaChart("hours_shipped_chart", "hours_shipped_chart_data");
-                        </script>
-                    </div>
-                    <div class="md:w-fit flex flex-row">
-                        <div>
-                            <div class="text-center">Project type</div>
-                            <div class="relative mx-auto md:mx-0 mt-2">
-                                <canvas id="shipped_project_type" class="h-full"></canvas>
-                            </div>
-                            {{ shipped_project_type|json_script:"shipped_project_type_data" }}
-                            <script>
-                                pieChart("shipped_project_type", "shipped_project_type_data");
-                            </script>
-                        </div>
-                    </div>
+                <p class="text-sm text-ink-400 mb-4">
+                    Journaled hours on projects whose latest ship is awaiting review, approved or
+                    rejected. Of these, {{ hours_approved }}h are on approved ships.
+                </p>
+                <div class="grid gap-4 grid-cols-1 md:grid-cols-3">
+                    <c-admin.chart title="Hours shipped per day"
+                                   stat="{{ hours_shipped }}h total"
+                                   chart_id="hours_shipped_chart"
+                                   :data="hours_shipped_chart" />
+                    <c-admin.chart title="By project type"
+                                   kind="pie"
+                                   chart_id="shipped_project_type"
+                                   :data="shipped_project_type" />
                 </div>
             </c-ui.card>
         </c-ui.tabs.tab>
         <c-ui.tabs.tab name="Reviewed">
-            This is still WIP! (annoy @kavyansh. to fix if you see this after the YSWS has started!)
+            <c-ui.card class="bg-zinc-900">
+                <p class="text-sm text-ink-400 mb-4">
+                    {{ ships_decided }} of {{ ship_count }} ships approved or rejected.
+                    {% if approval_rate is not None %}Approval rate: {{ approval_rate }}%.{% endif %}
+                </p>
+                <div class="grid gap-4 grid-cols-1 md:grid-cols-3">
+                    <c-admin.chart title="Ships by review status"
+                                   kind="pie"
+                                   chart_id="ship_status_chart"
+                                   :data="ship_status_chart" />
+                    <c-admin.chart title="Ships submitted per day"
+                                   stat="{{ ship_count }} total"
+                                   chart_id="ships_submitted_chart"
+                                   :data="ships_submitted_chart" />
+                </div>
+            </c-ui.card>
         </c-ui.tabs.tab>
     </c-ui.tabs>
 </c-base>

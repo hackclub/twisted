@@ -1,0 +1,20 @@
+{% load cotton_ui %}
+<c-vars :page_obj="None" query="" param="page" anchor="" />
+{% if page_obj.paginator.num_pages > 1 %}
+    <c-ui.pagination>
+        <c-ui.pagination.prev href="{% if page_obj.has_previous %}?{% if query %}{{ query }}&{% endif %}{{ param }}={{ page_obj.previous_page_number }}{% if anchor %}#{{ anchor }}{% endif %}{% endif %}"
+                              :disabled="{% if page_obj.has_previous %}False{% else %}True{% endif %}" />
+        {% for num in page_obj|elided_page_range %}
+            {% if num == "..." %}
+                <c-ui.pagination.ellipsis />
+            {% else %}
+                <c-ui.pagination.item href="?{% if query %}{{ query }}&{% endif %}{{ param }}={{ num }}{% if anchor %}#{{ anchor }}{% endif %}"
+                                      :current="{% if num == page_obj.number %}True{% else %}False{% endif %}">
+                    {{ num }}
+                </c-ui.pagination.item>
+            {% endif %}
+        {% endfor %}
+        <c-ui.pagination.next href="{% if page_obj.has_next %}?{% if query %}{{ query }}&{% endif %}{{ param }}={{ page_obj.next_page_number }}{% if anchor %}#{{ anchor }}{% endif %}{% endif %}"
+                              :disabled="{% if page_obj.has_next %}False{% else %}True{% endif %}" />
+    </c-ui.pagination>
+{% endif %}

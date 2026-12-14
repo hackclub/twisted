@@ -67,6 +67,8 @@ select, datepicker, badge, avatar, pagination, toast, alert, drawer, and others)
   logging; see migration 0054. Links get `target=_blank rel=noreferrer`.
 - **Charts** (`static/js/admin_charts.js`): `areaChart(canvasId, dataId)` and `pieChart(...)`
   read `[["Label","Value"], ...]` from `{{ data|json_script:"id" }}`. Do not put JSON straight into inline JS.
+  The dashboard uses `<c-admin.chart kind="area|pie" chart_id=... :data=...>`, which renders a
+  `<canvas data-chart=...>` and its `json_script`; `initCharts()` draws them all on `DOMContentLoaded`.
 - **Uploads:** JS POSTs `FormData` with `csrfmiddlewaretoken`, `file` and a `ref` (`journals`,
   `project_screenshot` or `shop_item`) to `{% url 'misc.upload_file' %}`.
 

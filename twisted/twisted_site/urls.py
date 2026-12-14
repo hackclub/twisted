@@ -85,6 +85,7 @@ urlpatterns = [
         admin.UserDetailView.as_view(),
         name="admin.users.detail",
     ),
+    path("admin/projects/", admin.ProjectsView.as_view(), name="admin.projects"),
     path(
         "admin/projects/<int:project_id>/",
         admin.ProjectDetailView.as_view(),
