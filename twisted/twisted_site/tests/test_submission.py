@@ -176,6 +176,36 @@ class SubmitProjectTests(TestCase):
         self.assertEqual(ProjectShip.objects.filter(project=self.project).count(), 1)
         send_ship.assert_not_called()
 
+    def test_hardware_project_ships_without_demo_url(self) -> None:
+        _ = Project.objects.filter(pk=self.project.pk).update(
+            project_type="hardware",
+            playable_url="",
+        )
+        self.make_project_shippable()
+        with (
+            patch("twisted_site.views.client.project.ari.send_ship") as send_ship,
+            patch("twisted_site.views.client.project.log_to_channel"),
+        ):
+            response = self.client.post(self.ship_url())
+
+        self.assertRedirects(response, self.detail_url(), fetch_redirect_response=False)
+        ship = ProjectShip.objects.get(project=self.project)
+        send_ship.assert_called_once_with(ship)
+
+    def test_hardware_project_still_requires_screenshot(self) -> None:
+        _ = Project.objects.filter(pk=self.project.pk).update(
+            project_type="hardware",
+            playable_url="",
+            screenshot_url="",
+        )
+        self.make_project_shippable()
+        with patch("twisted_site.views.client.project.ari.send_ship") as send_ship:
+            response = self.client.post(self.ship_url())
+
+        self.assertRedirects(response, self.detail_url(), fetch_redirect_response=False)
+        self.assertFalse(ProjectShip.objects.filter(project=self.project).exists())
+        send_ship.assert_not_called()
+
     def test_submission_requires_playable_and_screenshot_urls(self) -> None:
         invalid_values = (
             ("", "https://example.com/screenshot.png"),

@@ -279,6 +279,13 @@ class Project(models.Model):
             return False
         return status_is_shipped(cast("str", latest_ship.status))
 
+    def demo_url_required(self) -> bool:
+        """Software ships need a demo URL; hardware projects may not have anything to link."""
+        return cast("bool", self.project_type != "hardware")  # pyrefly: ignore[redundant-cast]
+
+    def missing_demo_url(self) -> bool:
+        return self.demo_url_required() and self.playable_url == ""
+
     def is_approved(self) -> bool:
         latest_ship = self.latest_ship()
         if latest_ship is None:
