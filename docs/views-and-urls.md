@@ -65,9 +65,10 @@ This is a custom panel; `django.contrib.admin` is not installed. Every view subc
 
 | Path | Name | Permission | Notes |
 |---|---|---|---|
-| `/admin/` | `admin.dash` | any staff | Chart.js analytics: hours logged and shipped, by type and by country. One grouped query over journals; it charts the cached `Profile.country` and never calls HCA. Expired countries (up to 50 per load) are refreshed by the `tasks.refresh_profile_countries` background task |
-| `/admin/users/` | `admin.users` | `view_users` | search; POST `logoutall` (needs `superuser`) deletes every session |
-| `/admin/users/<user_id>/` | `admin.users.detail` | `view_users` / POST `superuser` | `toggle_is_allowed` (responds with an HX-Trigger toast), `change_permissions`, `make_admin`, `remove_admin` |
+| `/admin/` | `admin.dash` | any staff | Quick links and "needs attention" counts, both filtered by the viewer's permissions (pending orders: `manage_fulfillments`; ships awaiting review: `view_review`; approved ships with no twists paid: `superuser`). Overview totals, and Chart.js tabs for hours logged, hours shipped (plus approved hours) and review status. Daily series fill missing days with 0. One grouped query over journals; it charts the cached `Profile.country` and never calls HCA. Expired countries (up to 50 per load) are refreshed by the `tasks.refresh_profile_countries` background task |
+| `/admin/users/` | `admin.users` | `view_users` | 75 per page. `?search=` (Slack username/ID, name), `?role=staff\|allowed\|not_allowed`, `?eligibility=eligible\|ineligible`, `?activity=no_projects\|has_projects\|has_journals\|has_shipped`, `?sort=username\|newest\|oldest\|hours\|projects\|twists\|last_login`. POST `logoutall` (needs `superuser`) deletes every session |
+| `/admin/projects/` | `admin.projects` | `view_projects` | 50 per page. `?search=` (project name, owner Slack username/ID), `?type=`, `?status=never\|<ship status>` (latest ship), `?journals=with\|without`, `?sort=newest\|oldest\|activity\|hours\|journals\|name\|owner` |
+| `/admin/users/<user_id>/` | `admin.users.detail` | `view_users` / POST `superuser` | shows the twist balance, golden twist balance per pathway, and both ledgers (`CurrencyLog`, `PathwayCurrencyLog`; 25 per page via `?twists_page=` / `?golden_page=`). POST actions: `toggle_is_allowed` (responds with an HX-Trigger toast), `change_permissions`, `make_admin`, `remove_admin` |
 | `/admin/projects/<project_id>/` | `admin.projects.detail` | `view_projects` | shows journal create/edit/delete buttons with `manage_journals` |
 | `/admin/projects/<project_id>/journals/new/` | `admin.journals.create` | `view_projects` + `manage_journals` | staff journal form: type, content, minutes worked, approved (`reduced_`) minutes. Skips the participant limits and the ship lock |
 | `/admin/journals/<journal_id>/` | `admin.journals.edit` | `view_projects` + `manage_journals` | same form; the audit log stores the before/after minutes, not the text |
@@ -83,6 +84,11 @@ This is a custom panel; `django.contrib.admin` is not installed. Every view subc
 | `/admin/review/` | `admin.review` | `view_review` / POST `manage_review` | real review happens in Ari; with `DEBUG_REVIEW`, a local editor |
 | `/admin/announcements/` | `admin.announcements` | `manage_announcements` | placeholder page |
 | `/admin/logs/` | `admin.logs` | `view_auditlogs` | 100 per page; `?context_mode=true` hides entries with no context |
+
+List pages use `views/admin/listing.py`: `choice()` falls back to the default for unknown
+query values, and `paginate()` returns the page plus the query string without `page`. Templates
+render `<c-admin.list_filters>` (search and selects that reload `#list-results` through htmx and
+push the URL) and `<c-admin.pager>`, which keeps the active filters in its links.
 
 Admin list pages must not call per-row model helpers such as `Profile.time_logged()`,
 `shipped_projects()` or `Project.latest_ship()` in a loop: each runs several queries per row.

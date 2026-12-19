@@ -10,7 +10,7 @@ from .pathways import (
     PathwayListView,
     PathwayShopItemDetailView,
 )
-from .projects import ProjectDetailView
+from .projects import ProjectDetailView, ProjectsView
 from .review import ReviewView
 from .shop import ShopRegionsView, ShopView
 from .twist_backfill import TwistBackfillView
@@ -30,6 +30,7 @@ __all__ = [
     "PathwayListView",
     "PathwayShopItemDetailView",
     "ProjectDetailView",
+    "ProjectsView",
     "ReviewView",
     "ShopRegionsView",
     "ShopView",

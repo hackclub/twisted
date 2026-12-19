@@ -51,6 +51,15 @@ class AdminView(View):
                     href=resolve_url("admin.users"),
                 ),
             )
+        if self.perms.view_projects:
+            sidebar_links.append(
+                SidebarLink(
+                    name="projects",
+                    icon="code",
+                    text="Projects",
+                    href=resolve_url("admin.projects"),
+                ),
+            )
         if self.perms.view_pathways:
             sidebar_links.append(
                 SidebarLink(
@@ -116,6 +125,7 @@ class AdminView(View):
             )
 
         context["sidebar_links"] = sidebar_links
+        context["admin_perms"] = self.perms
         context["profile"] = as_user(self.request.user).profile
         return context
 
