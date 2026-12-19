@@ -44,7 +44,8 @@ something references raises `ProtectedError`.
 - No journal can be created, edited or deleted after the project is shipped.
 
 ### Shipping (`views/client/project.py::SubmitProject`)
-Requirements: the user owns the project, `playable_url` and `screenshot_url` are set,
+Requirements: the user owns the project, `screenshot_url` is set, `playable_url` is set unless the
+project is `hardware` (`Project.missing_demo_url()`),
 `profile.ysws_eligible` is true (that is, the user has passed ID verification), the project has at
 least 60 logged minutes, and Ari is configured. The view creates a `ProjectShip` and calls
 `ari.send_ship`. If the send fails, it deletes the ship.

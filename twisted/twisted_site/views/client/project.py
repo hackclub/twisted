@@ -218,7 +218,7 @@ class SubmitProject(View):
         if project.user != request.user:
             return redirect("dashboard")
 
-        if project.playable_url == "":
+        if project.missing_demo_url():
             return redirect("fr.projects.detail", project_id)
 
         if project.screenshot_url == "":
@@ -255,7 +255,7 @@ class SubmitProject(View):
                 context={"info": "silly! you have already shipped."},
             )
 
-        if project.playable_url == "":
+        if project.missing_demo_url():
             return redirect("fr.projects.detail", project_id)
 
         if project.screenshot_url == "":
